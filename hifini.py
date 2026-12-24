@@ -26,11 +26,13 @@ from urllib.parse import urljoin, urlparse
 
 try:
     from curl_cffi import requests as curl_requests
+    from curl_cffi.const import CurlHttpVersion
     from curl_cffi.requests import BrowserType
 
     HAS_CURL_CFFI = True
 except ImportError:
     curl_requests = None
+    CurlHttpVersion = None
     BrowserType = None
     HAS_CURL_CFFI = False
 
@@ -557,6 +559,12 @@ class HumanHttpClient:
             return None
         return {"http": self.proxy, "https": self.proxy}
 
+    def _request(self, method: str, url: str, kwargs: dict[str, Any]) -> Any:
+        """站点会重置 HTTP/2 流，保留 TLS 浏览器指纹并统一使用 HTTP/1.1。"""
+        if self.using_curl_cffi:
+            kwargs = {**kwargs, "http_version": CurlHttpVersion.V1_1}
+        return self.session.request(method, url, **kwargs)
+
     def _build_navigate_headers(self, referer: Optional[str]) -> dict[str, Optional[str]]:
         site = "same-origin" if referer else "none"
         if self.using_curl_cffi:
@@ -654,7 +662,7 @@ class HumanHttpClient:
         proxies = self._proxies_arg()
         if proxies:
             kwargs["proxies"] = proxies
-        resp = self.session.get(url, **kwargs)
+        resp = self._request("GET", url, kwargs)
         text = self._decode_response(resp)
         self.current_url = str(getattr(resp, "url", None) or url)
         return resp, text
@@ -679,7 +687,7 @@ class HumanHttpClient:
         proxies = self._proxies_arg()
         if proxies:
             kwargs["proxies"] = proxies
-        resp = self.session.post(url, **kwargs)
+        resp = self._request("POST", url, kwargs)
         return resp, self._decode_response(resp)
 
     def close(self) -> None:
